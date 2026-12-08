@@ -1,4 +1,4 @@
-// @nowline/action 0.14.0 — bundled 2026-12-03T17:54:05.114Z
+// @nowline/action 0.15.0 — bundled 2026-12-08T01:39:18.110Z
 "use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -26242,7 +26242,7 @@ var path5 = __toESM(require("node:path"), 1);
 var package_default = {
   private: true,
   name: "@nowline/action",
-  version: "0.14.0",
+  version: "0.15.0",
   description: "GitHub Action that renders Nowline roadmap diagrams in CI \u2014 file and markdown modes.",
   license: "Apache-2.0",
   engines: {
@@ -26292,10 +26292,10 @@ var package_default = {
     "@nowline/cli": "workspace:*",
     "@nowline/layout": "workspace:*",
     "@types/mdast": "^4.0.4",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.6",
     esbuild: "^0.28.2",
     typescript: "^7.0.2",
-    vitest: "^5.0.5"
+    vitest: "^5.1.1"
   }
 };
 

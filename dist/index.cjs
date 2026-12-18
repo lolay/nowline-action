@@ -1,4 +1,4 @@
-// @nowline/action 0.16.1 — bundled 2026-12-17T22:05:03.730Z
+// @nowline/action 0.16.2 — bundled 2026-12-18T04:55:21.638Z
 "use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -26693,6 +26693,9 @@ function resolveToday(opts = {}) {
 }
 
 // ../config/dist/surface-options.js
+function sourceName(source) {
+  return source.kind === "rc" ? `config ${source.key}` : source.name;
+}
 var SURFACE_RC_KEYS = Object.freeze({
   theme: "theme",
   width: "width",
@@ -29603,6 +29606,50 @@ async function defaultFileExists(absPath) {
   }
 }
 
+// ../share-link/dist/index.js
+var DEFAULT_SHARE_BASE = "https://free.nowline.io/open";
+
+// ../config/dist/share-url.js
+var SHARE_URL_PLACEHOLDER = "{text}";
+var DEFAULT_SHARE_URL = `${DEFAULT_SHARE_BASE}#text=${SHARE_URL_PLACEHOLDER}`;
+function parseShareUrl(raw) {
+  if (raw === void 0)
+    return { ok: true, value: void 0 };
+  if (typeof raw !== "string") {
+    return { ok: false, detail: `must be a URL template containing ${SHARE_URL_PLACEHOLDER}` };
+  }
+  const count = raw.split(SHARE_URL_PLACEHOLDER).length - 1;
+  if (count !== 1) {
+    return {
+      ok: false,
+      detail: `must contain ${SHARE_URL_PLACEHOLDER} exactly once (found ${count})`
+    };
+  }
+  const head = raw.slice(0, raw.indexOf(SHARE_URL_PLACEHOLDER));
+  if (/^https:\/\/[^/?#]*$/i.test(head)) {
+    return {
+      ok: false,
+      detail: `must put ${SHARE_URL_PLACEHOLDER} after the host, in the path, query or fragment`
+    };
+  }
+  let protocol;
+  try {
+    protocol = new URL(raw.replace(SHARE_URL_PLACEHOLDER, "x")).protocol;
+  } catch {
+  }
+  if (protocol !== "https:") {
+    return {
+      ok: false,
+      detail: `must be an absolute https URL once ${SHARE_URL_PLACEHOLDER} is replaced`
+    };
+  }
+  return { ok: true, value: raw };
+}
+var SHARE_URL_SPEC = Object.freeze({
+  rcKey: "share-url",
+  parse: parseShareUrl
+});
+
 // ../config/dist/option-docs.js
 var PDF_PRESETS = "letter, legal, tabloid, ledger, a1-a5, b3-b5";
 var MARGIN_FORMS = [
@@ -29725,6 +29772,15 @@ var CONFIG_KEY_DOCS = [
     flag: "--use-system-fonts"
   },
   {
+    key: "share-url",
+    section: "MCP",
+    description: "Where the MCP server's share links open: the share_roadmap link and the Nowline link under the in-chat preview. A URL template: {text} stands for the encoded roadmap and appears exactly once, and the URL is absolute https once it is replaced. A hosted deployment points it at its own Free app. Read by nowline --mcp and npx @nowline/mcp, below --share-url; the hosted mode (--no-local-files) reads no config file.",
+    values: ["an https URL template containing {text} once"],
+    default: DEFAULT_SHARE_URL,
+    sample: `"${DEFAULT_SHARE_URL}"`,
+    flag: "--share-url"
+  },
+  {
     key: "pdf.page-size",
     section: "PDF",
     description: "Page size.",
@@ -29814,6 +29870,61 @@ var CONFIG_KEY_DOCS = [
     flag: "--min-text-size"
   }
 ];
+
+// ../config/dist/window-rules.js
+var WINDOW_FORMATS = ["svg", "png", "pdf", "pptx", "html"];
+var SPLIT_FORMATS = PAGE_FORMATS;
+function isWindowFormat(format) {
+  return WINDOW_FORMATS.includes(format);
+}
+function isSplitFormat(format) {
+  return SPLIT_FORMATS.includes(format);
+}
+function takesWindowOption(option, format) {
+  return option === "split" ? isSplitFormat(format) : isWindowFormat(format);
+}
+var FLAG_SOURCES = Object.freeze({
+  from: { kind: "flag", name: "--from" },
+  until: { kind: "flag", name: "--until" },
+  split: { kind: "flag", name: "--split" },
+  pageSize: { kind: "flag", name: "--page-size" }
+});
+function isoDay(date) {
+  return date.toISOString().slice(0, 10);
+}
+function checkWindowFormat(option, format) {
+  return takesWindowOption(option, format) ? void 0 : { rule: "format", option, format };
+}
+function formatList(formats) {
+  return formats.length < 2 ? formats.join("") : `${formats.slice(0, -1).join(", ")} and ${formats[formats.length - 1]}`;
+}
+function describeWindowViolation(v, sources = {}) {
+  const name = (key) => sourceName(sources[key] ?? FLAG_SOURCES[key]);
+  switch (v.rule) {
+    case "format": {
+      const formats = v.option === "split" ? SPLIT_FORMATS : WINDOW_FORMATS;
+      return `${name(v.option)} applies to ${formatList(formats)}, not ${v.format}.`;
+    }
+    case "from-after-until":
+      return `${name("from")} ${isoDay(v.from)} is after ${name("until")} ${isoDay(v.until)}`;
+    case "until-before-start":
+      return `${name("until")} ${isoDay(v.until)} is before the roadmap's start, ${isoDay(v.start)}`;
+    case "from-after-end":
+      return `${name("from")} ${isoDay(v.from)} is after the roadmap's end, ${isoDay(v.end)}`;
+    case "split-order":
+      return `${name("split")} dates must be ascending with no repeats; ${isoDay(v.date)} follows ${isoDay(v.previous)}`;
+    case "from-not-before-split":
+      return `${name("from")} ${isoDay(v.from)} must be before the first ${name("split")} date, ${isoDay(v.first)}`;
+    case "until-before-split":
+      return `${name("until")} ${isoDay(v.until)} must be on or after the last ${name("split")} date, ${isoDay(v.last)}`;
+    case "split-after-end":
+      return `${name("split")} ${isoDay(v.date)} is after the roadmap's end, ${isoDay(v.end)}`;
+    case "split-not-after-start":
+      return `${name("split")} ${isoDay(v.date)} is on or before the roadmap's start, ${isoDay(v.start)}`;
+    case "split-needs-fixed-page":
+      return `${name("split")} needs a fixed page size, not ${name("pageSize")} content.`;
+  }
+}
 
 // src/config.ts
 async function resolveConfigInput(inputs, repoRoot) {
@@ -29912,7 +30023,7 @@ var EXTENSION_FORMATS = {
 var package_default = {
   private: true,
   name: "@nowline/action",
-  version: "0.16.1",
+  version: "0.16.2",
   description: "GitHub Action that renders Nowline roadmap diagrams in CI \u2014 file and markdown modes.",
   license: "Apache-2.0",
   engines: {
@@ -30025,7 +30136,7 @@ function buildRenderArgs(args) {
     if (kind === "switch") {
       if (value === true) argv.push(`--${input}`);
     } else if (typeof value === "string" && value !== "") {
-      argv.push(`--${input}`, value);
+      argv.push(`--${input}=${value}`);
     }
   }
   if (args.extraArgs) argv.push(...args.extraArgs);
@@ -30155,9 +30266,11 @@ function readFlagInputs(repoRoot) {
   }
   return flags;
 }
-var WINDOW_FORMATS = ["svg", "png", "pdf", "pptx", "html"];
-var WINDOW_FORMATS_TEXT = "svg, png, pdf, pptx and html";
-var SPLIT_FORMATS = ["pdf", "pptx"];
+var WINDOW_SOURCES = {
+  from: { kind: "input", name: "from" },
+  until: { kind: "input", name: "until" },
+  split: { kind: "input", name: "split" }
+};
 var PAGE_INPUT_FORMATS = {
   "page-size": "pdf and pptx",
   orientation: "pdf",
@@ -30170,13 +30283,10 @@ function checkPageInputs(format, flags) {
     const value = flags[input];
     return typeof value === "string" && value !== "";
   };
-  for (const input of ["from", "until"]) {
-    if (given(input) && flags[input] !== "-" && !WINDOW_FORMATS.includes(format)) {
-      throw new Error(`${input} applies to ${WINDOW_FORMATS_TEXT}, not ${format}.`);
-    }
-  }
-  if (given("split") && flags.split !== "-" && !SPLIT_FORMATS.includes(format)) {
-    throw new Error(`split applies to pdf and pptx, not ${format}.`);
+  for (const option of ["from", "until", "split"]) {
+    if (!given(option) || flags[option] === "-") continue;
+    const violation = checkWindowFormat(option, format);
+    if (violation) throw new Error(describeWindowViolation(violation, WINDOW_SOURCES));
   }
   if (format === "pptx" && given("orientation")) {
     throw new Error(
@@ -30239,6 +30349,15 @@ function renderOptions(inputs) {
     extraArgs: inputs.extraArgs
   };
 }
+function checkMarkdownInputs(inputs) {
+  if (inputs.mode !== "markdown") return;
+  const root = inputs.flags["include-root"];
+  if (typeof root === "string" && root !== "") {
+    throw new Error(
+      "include-root does not apply in markdown mode: a nowline block is a single file and reads no includes. Remove include-root, or render the .nowline file in file mode."
+    );
+  }
+}
 function parseInputs() {
   const mode = readMode();
   const input = getInput("input") || void 0;
@@ -30253,7 +30372,7 @@ function parseInputs() {
   const format = readFormat(mode, output);
   const flags = readFlagInputs(process.cwd());
   checkPageInputs(format, flags);
-  return {
+  const inputs = {
     mode,
     input,
     output,
@@ -30267,6 +30386,8 @@ function parseInputs() {
     extraArgs: splitArgs(getInput("args")),
     cliVersion
   };
+  checkMarkdownInputs(inputs);
+  return inputs;
 }
 
 // src/render-if-changed.ts
@@ -39005,6 +39126,7 @@ async function renderBlock(args) {
   try {
     const changed = await renderIfChanged({
       ...args.options,
+      flags: { ...args.options.flags, "no-includes": true },
       input: "-",
       stdin: args.block.source,
       cwd: args.baseDir,

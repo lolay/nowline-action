@@ -1,4 +1,4 @@
-// @nowline/action 0.16.2 — bundled 2026-12-18T04:55:21.638Z
+// @nowline/action 0.16.3 — bundled 2026-12-20T08:35:43.010Z
 "use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -26597,6 +26597,7 @@ function parseMinTextSize(input) {
 function isMinTextSize(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= MIN_TEXT_SIZE_RANGE_PT.min && value <= MIN_TEXT_SIZE_RANGE_PT.max;
 }
+var FORCED_FIT_SLACK = 1 + 1e-6;
 
 // ../layout/dist/non-working-display.js
 function isNonWorkingDisplay(value) {
@@ -26924,6 +26925,36 @@ var SPLIT_SPEC = Object.freeze({
   rcKey: "split",
   parse: parseSplit
 });
+var PAGE_BREAK_DETAIL = "must be swimlane ids, comma-separated";
+function parsePageBreak(raw) {
+  if (raw === "" || raw === void 0)
+    return { ok: true, value: void 0 };
+  if (raw === "-")
+    return { ok: true, value: null };
+  let parts;
+  if (Array.isArray(raw)) {
+    parts = raw;
+  } else if (typeof raw === "string") {
+    parts = raw.split(",");
+  } else {
+    parts = [raw];
+  }
+  if (parts.length === 0)
+    return { ok: true, value: void 0 };
+  const ids = [];
+  for (const part of parts) {
+    const id = typeof part === "string" ? part.trim() : "";
+    if (id === "")
+      return { ok: false, detail: PAGE_BREAK_DETAIL };
+    if (!ids.includes(id))
+      ids.push(id);
+  }
+  return { ok: true, value: ids };
+}
+var PAGE_BREAK_SPEC = Object.freeze({
+  rcKey: "page-break",
+  parse: parsePageBreak
+});
 var MARGIN_PARSE = Object.freeze({ pdf: marginParser("pdf"), pptx: marginParser("pptx") });
 var PAGE_OPTION_SPECS = {
   pdf: Object.freeze({
@@ -26951,6 +26982,20 @@ var LOCALE_SPEC = Object.freeze({
   rcKey: "locale",
   parse: lenientString
 });
+var BACKGROUNDS = ["theme", "none"];
+function parseBackground(raw) {
+  if (raw === "")
+    return { ok: true, value: void 0 };
+  const lower = typeof raw === "string" ? raw.toLowerCase() : void 0;
+  const found = BACKGROUNDS.find((background) => background === lower);
+  if (found)
+    return { ok: true, value: found };
+  return { ok: false, detail: "must be a background", expected: BACKGROUNDS };
+}
+var BACKGROUND_SPEC = Object.freeze({
+  rcKey: "background",
+  parse: parseBackground
+});
 var EXPORT_OPTION_SPECS = Object.freeze({
   format: { rcKey: "format", parse: lenientString },
   fontSans: { rcKey: "font-sans", parse: lenientString },
@@ -26958,6 +27003,91 @@ var EXPORT_OPTION_SPECS = Object.freeze({
   headless: { rcKey: "headless", parse: lenientSwitch },
   useSystemFonts: { rcKey: "use-system-fonts", parse: lenientSwitch }
 });
+
+// ../config/dist/window-rules.js
+var WINDOW_FORMATS = ["svg", "png", "pdf", "pptx", "html"];
+var SPLIT_FORMATS = PAGE_FORMATS;
+var PAGE_BREAK_FORMATS = PAGE_FORMATS;
+function isWindowFormat(format) {
+  return WINDOW_FORMATS.includes(format);
+}
+function isSplitFormat(format) {
+  return SPLIT_FORMATS.includes(format);
+}
+function takesWindowOption(option, format) {
+  return option === "split" || option === "pageBreak" ? isSplitFormat(format) : isWindowFormat(format);
+}
+var FLAG_SOURCES = Object.freeze({
+  from: { kind: "flag", name: "--from" },
+  until: { kind: "flag", name: "--until" },
+  split: { kind: "flag", name: "--split" },
+  pageBreak: { kind: "flag", name: "--page-break" },
+  pageSize: { kind: "flag", name: "--page-size" },
+  pages: { kind: "flag", name: "--pages" }
+});
+function isoDay(date) {
+  return date.toISOString().slice(0, 10);
+}
+function checkWindowFormat(option, format) {
+  return takesWindowOption(option, format) ? void 0 : { rule: "format", option, format };
+}
+function checkPageBreakPages(pageBreak, pages, explicit) {
+  if (!pageBreak?.length || pages === "auto")
+    return void 0;
+  return pages === 1 || explicit ? { rule: "page-break-needs-auto-pages" } : void 0;
+}
+function formatList(formats) {
+  return formats.length < 2 ? formats.join("") : `${formats.slice(0, -1).join(", ")} and ${formats[formats.length - 1]}`;
+}
+function describeWindowViolation(v, sources = {}) {
+  const name = (key) => sourceName(sources[key] ?? FLAG_SOURCES[key]);
+  switch (v.rule) {
+    case "format": {
+      const formats = v.option === "split" ? SPLIT_FORMATS : v.option === "pageBreak" ? PAGE_BREAK_FORMATS : WINDOW_FORMATS;
+      return `${name(v.option)} applies to ${formatList(formats)}, not ${v.format}.`;
+    }
+    case "from-after-until":
+      return `${name("from")} ${isoDay(v.from)} is after ${name("until")} ${isoDay(v.until)}`;
+    case "until-before-start":
+      return `${name("until")} ${isoDay(v.until)} is before the roadmap's start, ${isoDay(v.start)}`;
+    case "from-after-end":
+      return `${name("from")} ${isoDay(v.from)} is after the roadmap's end, ${isoDay(v.end)}`;
+    case "split-order":
+      return `${name("split")} dates must be ascending with no repeats; ${isoDay(v.date)} follows ${isoDay(v.previous)}`;
+    case "from-not-before-split":
+      return `${name("from")} ${isoDay(v.from)} must be before the first ${name("split")} date, ${isoDay(v.first)}`;
+    case "until-before-split":
+      return `${name("until")} ${isoDay(v.until)} must be on or after the last ${name("split")} date, ${isoDay(v.last)}`;
+    case "split-after-end":
+      return `${name("split")} ${isoDay(v.date)} is after the roadmap's end, ${isoDay(v.end)}`;
+    case "split-not-after-start":
+      return `${name("split")} ${isoDay(v.date)} is on or before the roadmap's start, ${isoDay(v.start)}`;
+    case "split-needs-fixed-page":
+      return `${name("split")} needs a fixed page size, not ${name("pageSize")} content.`;
+    case "page-break-needs-fixed-page":
+      return `${name("pageBreak")} needs a fixed page size, not ${name("pageSize")} content.`;
+    case "page-break-needs-auto-pages":
+      return `${name("pageBreak")} needs ${name("pages")} auto for pdf.`;
+    case "page-break-unknown": {
+      const quoted = v.unknown.map((id) => `"${id}"`).join(", ");
+      const valid = v.valid.length > 0 ? v.valid.join(", ") : "none: no swimlane has an id";
+      return `${name("pageBreak")} names ${v.unknown.length === 1 ? "a swimlane" : "swimlanes"} the roadmap does not have: ${quoted}; the swimlane ids are: ${valid}`;
+    }
+  }
+}
+
+// ../config/dist/background-rules.js
+var BACKGROUND_FORMATS = ["svg", "png", "pptx"];
+function isBackgroundFormat(format) {
+  return BACKGROUND_FORMATS.includes(format);
+}
+function checkBackgroundFormat(background, format) {
+  return background === "none" && !isBackgroundFormat(format) ? { rule: "format", format } : void 0;
+}
+var FLAG_SOURCE = { kind: "flag", name: "--background" };
+function describeBackgroundViolation(violation, source = FLAG_SOURCE) {
+  return `${sourceName(source)} none applies to ${formatList(BACKGROUND_FORMATS)}, not ${violation.format}.`;
+}
 
 // ../config/dist/config-keys.js
 var PAGE_KEY_NAMES = new Set(Object.values(PAGE_KEYS).flat());
@@ -29612,6 +29742,14 @@ var DEFAULT_SHARE_BASE = "https://free.nowline.io/open";
 // ../config/dist/share-url.js
 var SHARE_URL_PLACEHOLDER = "{text}";
 var DEFAULT_SHARE_URL = `${DEFAULT_SHARE_BASE}#text=${SHARE_URL_PLACEHOLDER}`;
+function hasUnsafeCharacter(raw) {
+  for (const ch of raw) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code <= 32 || code === 127 || ch === "\\" || /\s/.test(ch))
+      return true;
+  }
+  return false;
+}
 function parseShareUrl(raw) {
   if (raw === void 0)
     return { ok: true, value: void 0 };
@@ -29625,12 +29763,29 @@ function parseShareUrl(raw) {
       detail: `must contain ${SHARE_URL_PLACEHOLDER} exactly once (found ${count})`
     };
   }
+  if (hasUnsafeCharacter(raw)) {
+    return {
+      ok: false,
+      detail: "must not contain whitespace, control characters or backslashes"
+    };
+  }
   const head = raw.slice(0, raw.indexOf(SHARE_URL_PLACEHOLDER));
-  if (/^https:\/\/[^/?#]*$/i.test(head)) {
+  if (!/^https:\/\//i.test(head)) {
+    return {
+      ok: false,
+      detail: `must be an absolute https URL once ${SHARE_URL_PLACEHOLDER} is replaced`
+    };
+  }
+  const afterScheme = head.slice("https://".length);
+  const hostEnd = afterScheme.search(/[/?#]/);
+  if (hostEnd === -1) {
     return {
       ok: false,
       detail: `must put ${SHARE_URL_PLACEHOLDER} after the host, in the path, query or fragment`
     };
+  }
+  if (hostEnd === 0) {
+    return { ok: false, detail: "must name a host after https://" };
   }
   let protocol;
   try {
@@ -29727,6 +29882,24 @@ var CONFIG_KEY_DOCS = [
     flag: "--split"
   },
   {
+    key: "page-break",
+    section: "Output",
+    description: "Start a new page or slide at each of these swimlanes, by id: the roadmap packs as usual, but each listed lane begins a page. Read only for pdf and pptx, so a project can set it and still render svg. A pdf needs pages: auto in its pdf: block, and a fixed page size is needed, not content. A swimlane inside an isolated include counts by its own id. The first lane on the roadmap is allowed and changes nothing. --page-break - clears it.",
+    values: ["a list of swimlane ids, or one comma-separated string"],
+    default: "pages break only where the text needs it",
+    sample: "[docs, support]",
+    flag: "--page-break"
+  },
+  {
+    key: "background",
+    section: "Output",
+    description: "The canvas background. theme paints the theme's page color. none leaves it out, so svg and png come out transparent and pptx writes no slide background and the deck's own shows through; everything else keeps its theme colors. none applies to svg, png and pptx, and the other formats ignore the key. --background theme overrides a config none.",
+    values: ["theme (the theme page color)", "none (no background)"],
+    default: "theme",
+    sample: "theme",
+    flag: "--background"
+  },
+  {
     key: "asset-root",
     section: "Output",
     description: "Directory logo and image assets may be read from. A relative path resolves against the directory that holds this file's .config directory.",
@@ -29774,7 +29947,7 @@ var CONFIG_KEY_DOCS = [
   {
     key: "share-url",
     section: "MCP",
-    description: "Where the MCP server's share links open: the share_roadmap link and the Nowline link under the in-chat preview. A URL template: {text} stands for the encoded roadmap and appears exactly once, and the URL is absolute https once it is replaced. A hosted deployment points it at its own Free app. Read by nowline --mcp and npx @nowline/mcp, below --share-url; the hosted mode (--no-local-files) reads no config file.",
+    description: "Where the MCP server's share links open: the share_roadmap link and the Nowline link under the in-chat preview. A URL template: {text} stands for the encoded roadmap and appears exactly once, and the URL is absolute https once it is replaced. A hosted deployment points it at its own Free app. Read by nowline --mcp and npx @nowline/mcp, below --share-url and NOWLINE_SHARE_URL; like the render keys, the first config file found wins, so a project's file can point its links at its own app and --share-url or NOWLINE_SHARE_URL overrides it. The hosted mode (--no-local-files) reads no config file.",
     values: ["an https URL template containing {text} once"],
     default: DEFAULT_SHARE_URL,
     sample: `"${DEFAULT_SHARE_URL}"`,
@@ -29871,61 +30044,6 @@ var CONFIG_KEY_DOCS = [
   }
 ];
 
-// ../config/dist/window-rules.js
-var WINDOW_FORMATS = ["svg", "png", "pdf", "pptx", "html"];
-var SPLIT_FORMATS = PAGE_FORMATS;
-function isWindowFormat(format) {
-  return WINDOW_FORMATS.includes(format);
-}
-function isSplitFormat(format) {
-  return SPLIT_FORMATS.includes(format);
-}
-function takesWindowOption(option, format) {
-  return option === "split" ? isSplitFormat(format) : isWindowFormat(format);
-}
-var FLAG_SOURCES = Object.freeze({
-  from: { kind: "flag", name: "--from" },
-  until: { kind: "flag", name: "--until" },
-  split: { kind: "flag", name: "--split" },
-  pageSize: { kind: "flag", name: "--page-size" }
-});
-function isoDay(date) {
-  return date.toISOString().slice(0, 10);
-}
-function checkWindowFormat(option, format) {
-  return takesWindowOption(option, format) ? void 0 : { rule: "format", option, format };
-}
-function formatList(formats) {
-  return formats.length < 2 ? formats.join("") : `${formats.slice(0, -1).join(", ")} and ${formats[formats.length - 1]}`;
-}
-function describeWindowViolation(v, sources = {}) {
-  const name = (key) => sourceName(sources[key] ?? FLAG_SOURCES[key]);
-  switch (v.rule) {
-    case "format": {
-      const formats = v.option === "split" ? SPLIT_FORMATS : WINDOW_FORMATS;
-      return `${name(v.option)} applies to ${formatList(formats)}, not ${v.format}.`;
-    }
-    case "from-after-until":
-      return `${name("from")} ${isoDay(v.from)} is after ${name("until")} ${isoDay(v.until)}`;
-    case "until-before-start":
-      return `${name("until")} ${isoDay(v.until)} is before the roadmap's start, ${isoDay(v.start)}`;
-    case "from-after-end":
-      return `${name("from")} ${isoDay(v.from)} is after the roadmap's end, ${isoDay(v.end)}`;
-    case "split-order":
-      return `${name("split")} dates must be ascending with no repeats; ${isoDay(v.date)} follows ${isoDay(v.previous)}`;
-    case "from-not-before-split":
-      return `${name("from")} ${isoDay(v.from)} must be before the first ${name("split")} date, ${isoDay(v.first)}`;
-    case "until-before-split":
-      return `${name("until")} ${isoDay(v.until)} must be on or after the last ${name("split")} date, ${isoDay(v.last)}`;
-    case "split-after-end":
-      return `${name("split")} ${isoDay(v.date)} is after the roadmap's end, ${isoDay(v.end)}`;
-    case "split-not-after-start":
-      return `${name("split")} ${isoDay(v.date)} is on or before the roadmap's start, ${isoDay(v.start)}`;
-    case "split-needs-fixed-page":
-      return `${name("split")} needs a fixed page size, not ${name("pageSize")} content.`;
-  }
-}
-
 // src/config.ts
 async function resolveConfigInput(inputs, repoRoot) {
   const explicit = inputs.flags.config;
@@ -29972,6 +30090,8 @@ var FLAG_INPUTS = [
   { input: "from", kind: "value" },
   { input: "until", kind: "value" },
   { input: "split", kind: "value" },
+  { input: "page-break", kind: "value" },
+  { input: "background", kind: "value" },
   { input: "width", kind: "value" },
   { input: "scale", kind: "value" },
   { input: "locale", kind: "value" },
@@ -30023,7 +30143,7 @@ var EXTENSION_FORMATS = {
 var package_default = {
   private: true,
   name: "@nowline/action",
-  version: "0.16.2",
+  version: "0.16.3",
   description: "GitHub Action that renders Nowline roadmap diagrams in CI \u2014 file and markdown modes.",
   license: "Apache-2.0",
   engines: {
@@ -30269,7 +30389,9 @@ function readFlagInputs(repoRoot) {
 var WINDOW_SOURCES = {
   from: { kind: "input", name: "from" },
   until: { kind: "input", name: "until" },
-  split: { kind: "input", name: "split" }
+  split: { kind: "input", name: "split" },
+  pageBreak: { kind: "input", name: "page-break" },
+  pages: { kind: "input", name: "pages" }
 };
 var PAGE_INPUT_FORMATS = {
   "page-size": "pdf and pptx",
@@ -30287,6 +30409,19 @@ function checkPageInputs(format, flags) {
     if (!given(option) || flags[option] === "-") continue;
     const violation = checkWindowFormat(option, format);
     if (violation) throw new Error(describeWindowViolation(violation, WINDOW_SOURCES));
+  }
+  if (given("page-break") && flags["page-break"] !== "-") {
+    const violation = checkWindowFormat("pageBreak", format);
+    if (violation) throw new Error(describeWindowViolation(violation, WINDOW_SOURCES));
+  }
+  if (given("background")) {
+    const verdict = BACKGROUND_SPEC.parse(flags.background);
+    const violation = verdict.ok ? checkBackgroundFormat(verdict.value, format) : void 0;
+    if (violation) {
+      throw new Error(
+        describeBackgroundViolation(violation, { kind: "input", name: "background" })
+      );
+    }
   }
   if (format === "pptx" && given("orientation")) {
     throw new Error(
@@ -30324,6 +30459,12 @@ function checkPageInputs(format, flags) {
     if (pages?.ok && pages.value !== "auto") {
       throw new Error("min-text-size applies to pdf with pages: auto, and to pptx.");
     }
+  }
+  if (format === "pdf" && given("page-break") && flags["page-break"] !== "-" && given("pages")) {
+    const ids = PAGE_BREAK_SPEC.parse(flags["page-break"]);
+    const pages = specs.pages?.parse(flags.pages);
+    const violation = ids.ok && pages?.ok ? checkPageBreakPages(ids.value ?? void 0, pages.value, false) : void 0;
+    if (violation) throw new Error(describeWindowViolation(violation, WINDOW_SOURCES));
   }
 }
 function pageValueError(input, raw, verdict) {

@@ -1,4 +1,4 @@
-// @nowline/action 0.16.3 — bundled 2026-12-20T08:35:43.010Z
+// @nowline/action 0.16.4 — bundled 2026-12-22T16:42:02.881Z
 "use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -30143,7 +30143,7 @@ var EXTENSION_FORMATS = {
 var package_default = {
   private: true,
   name: "@nowline/action",
-  version: "0.16.3",
+  version: "0.16.4",
   description: "GitHub Action that renders Nowline roadmap diagrams in CI \u2014 file and markdown modes.",
   license: "Apache-2.0",
   engines: {
